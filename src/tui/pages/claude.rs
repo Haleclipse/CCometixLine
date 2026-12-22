@@ -30,7 +30,7 @@ enum Pane {
 /// In the order they sit on screen: left to right, top to bottom.
 const PANES: [Pane; 4] = [Pane::StatusLine, Pane::Mod, Pane::Agents, Pane::Updates];
 /// Rows per pane; the status line's last row applies the draft.
-const ROWS: [usize; 4] = [5, 2, 2, 3];
+const ROWS: [usize; 4] = [5, 3, 2, 3];
 const REFRESH: [Option<u64>; 7] = [
     None,
     Some(1),
@@ -42,6 +42,7 @@ const REFRESH: [Option<u64>; 7] = [
 ];
 const INTERVALS: [u32; 5] = [6, 12, 24, 48, 168];
 const UPGRADE: &str = "npm update -g @cometix/ccline";
+const DRAFTED: &str = "Changed the draft; apply it from the statusLine panel (a)";
 /// Oldest Claude Code with mods.
 const MODS: Version = Version {
     major: 2,
@@ -400,11 +401,22 @@ impl ClaudePage {
             None => Span::styled("no data for the last session", ui::muted()),
         };
         let installed = !matches!(companion::status(), Status::NotInstalled);
+        let pacing = self.current().is_some_and(Settings::pace_agents);
         let text = vec![
             self.row(pane, 0, "status", status, at),
             self.row(
                 pane,
                 1,
+                "pacing",
+                vec![
+                    on_off(pacing),
+                    Span::styled("  Claude plans by quota left", ui::muted()),
+                ],
+                at,
+            ),
+            self.row(
+                pane,
+                2,
                 "remove",
                 vec![Span::styled(
                     if installed { "enter removes it" } else { "—" },
@@ -434,10 +446,17 @@ impl ClaudePage {
         let installed = !matches!(companion::status(), Status::NotInstalled);
         match (self.rows[Pane::Mod as usize], key.code) {
             (0, KeyCode::Enter) => Outcome::Open(Box::new(ModSteps { install: true })),
-            (1, KeyCode::Enter) if installed => {
+            (1, KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right) => {
+                let Some(on) = self.current().map(Settings::pace_agents) else {
+                    return Outcome::Ignored;
+                };
+                self.edit(|d| d.set_pace_agents(!on));
+                Outcome::Toast(DRAFTED.into())
+            }
+            (2, KeyCode::Enter) if installed => {
                 Outcome::Open(Box::new(ModSteps { install: false }))
             }
-            (1, KeyCode::Enter) => Outcome::Toast("The companion mod isn't installed".into()),
+            (2, KeyCode::Enter) => Outcome::Toast("The companion mod isn't installed".into()),
             _ => Outcome::Ignored,
         }
     }
@@ -500,7 +519,7 @@ impl ClaudePage {
                     .filter(|c| cc_settings::is_ccline(c))
                     .unwrap_or_else(cc_settings::suggested_command);
                 self.edit(|d| d.set_subagent((!on).then_some(command.as_str())));
-                Outcome::Toast("Changed the draft; apply it from the statusLine panel (a)".into())
+                Outcome::Toast(DRAFTED.into())
             }
             (1, KeyCode::Enter) => Outcome::Goto(PageId::Layout),
             _ => Outcome::Ignored,
@@ -666,7 +685,15 @@ mod tests {
         );
         app.handle_key(key(KeyCode::Char('n')));
 
-        // The agent panel uses the same command.
+        // Quota pacing is the mod's option, drafted like the rest.
+        app.handle_key(key(KeyCode::Down));
+        app.handle_key(key(KeyCode::Enter));
+        assert!(screen(&mut app, 112, 33).contains("pacing   ‹on›"));
+        app.handle_key(key(KeyCode::Char('a')));
+        app.handle_key(key(KeyCode::Char('y')));
+        assert!(Settings::load(&settings).unwrap().pace_agents());
+
+        // The agent panel uses the same command, whichever row the mod's is on.
         app.handle_key(key(KeyCode::Tab));
         app.handle_key(key(KeyCode::Enter));
         app.handle_key(key(KeyCode::Char('a')));

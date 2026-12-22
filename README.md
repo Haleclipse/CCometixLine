@@ -237,6 +237,17 @@ Live values need Claude Code to redraw the status line on a timer: set `refreshI
 
 Claude Code's status line input has the 5-hour and weekly limits but not Fable's own. The mod reads it from the headers of the responses Claude Code already gets; it makes no requests and never touches your sign-in. `quota.fable` draws it with the same pace bar, from the first response of a session on. Only Fable's responses name the limit, so Fable has to have answered once on this machine; after that any model's response keeps it current.
 
+### Quota pacing
+
+Off by default. When on, the agent sees what is left of each limit and when it resets, and picks its own model and effort, and the model, effort and number of its subagents, to match: more when quota would go unused, less when it is running out. What you say in the conversation or in `CLAUDE.md` comes first.
+
+Turn it on with "pacing" on the Claude Code page, or "Quota pacing" in Claude Code's `/config`.
+
+- Each limit is rated by what is left against the time left: roomy, steady, tight, critical or out. The agent gets a note when a rating changes, a limit moves 5 points or an hour passes.
+- A model it picks for itself applies from its next step, an effort from your next message. `model` then shows what is really running, with `paced`. Setting the model or effort yourself ends its choice.
+- A new model reads the whole conversation uncached, so the agent is told to switch only ahead of substantial work.
+- It never picks Fable for itself when no Fable limit is known, as Fable may then be billed separately.
+
 ## Commands
 
 | Command | |

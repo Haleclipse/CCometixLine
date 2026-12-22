@@ -37,6 +37,8 @@ pub struct Bridge {
     pub agents: Vec<Agent>,
     /// Weekly limits that bind one model family only.
     pub limits: Vec<ModelLimit>,
+    /// What the agent chose for itself under quota pacing.
+    pub pace: Pace,
 }
 
 /// A model family's own weekly limit, from the rate-limit headers of Claude
@@ -48,6 +50,15 @@ pub struct ModelLimit {
     pub model: String,
     #[serde(flatten)]
     pub window: Window,
+}
+
+/// The agent's own model and effort, where they stand over the user's.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Pace {
+    /// The id of the model that answers.
+    pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 impl Bridge {
@@ -221,6 +232,7 @@ mod tests {
       "agents": [{"id": "a1", "type": "Explore", "status": "running"},
                  {"id": "a2", "type": "general-purpose", "status": "completed"}],
       "limits": [{"model": "fable", "used_percentage": 70, "resets_at": 1791000000}],
+      "pace": {"model": "claude-sonnet-5-6"},
       "future": {"ignored": true}
     }"#;
     const NOW: i64 = 1790808780000;
@@ -236,6 +248,10 @@ mod tests {
         assert_eq!(b.limit("fable").unwrap().used_percentage, Some(70.0));
         assert_eq!(b.limit("fable").unwrap().resets_at, Some(1791000000.0));
         assert_eq!(b.limit("opus"), None);
+        assert_eq!(b.pace.model.as_deref(), Some("claude-sonnet-5-6"));
+        // An older mod writes neither.
+        let old = parse(r#"{"v": 1, "updated_at": 1790808774000}"#, "s1", NOW);
+        assert_eq!(old.unwrap().unwrap().pace, Pace::default());
         // Another session's, or a stale one, isn't used.
         assert_eq!(parse(SAMPLE, "s2", NOW), Ok(None));
         assert_eq!(parse(SAMPLE, "s1", NOW + MAX_AGE_MS), Ok(None));

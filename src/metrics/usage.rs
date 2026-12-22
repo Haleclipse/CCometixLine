@@ -345,8 +345,7 @@ fn quota_eta(ctx: &Ctx, _: &Options) -> Option<Reading> {
     let rl = ctx.input.rate_limits.as_ref()?;
     let spend = rl.spend_limit.as_ref().map(spend_window);
     let fable = ctx
-        .input
-        .model_id()
+        .running_model()
         .filter(|id| id.to_lowercase().contains("fable"))
         .and_then(|_| ctx.state.bridge.as_ref()?.limit("fable"));
     let windows = [

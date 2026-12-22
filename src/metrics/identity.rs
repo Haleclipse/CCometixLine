@@ -46,8 +46,12 @@ pub(super) fn metrics() -> Vec<Metric> {
                     "Model",
                     "Model name, corrected by the model registry, with its reasoning effort",
                     IconKey::Model,
-                    ["{name}[ · {effort}]", "{name}[ · {effort}]", "{family}"],
-                    &["name", "family", "id", "effort"],
+                    [
+                        "{name}[ · {effort}][ · {paced}]",
+                        "{name}[ · {effort}]",
+                        "{family}",
+                    ],
+                    &["name", "family", "id", "effort", "paced"],
                 )
             },
             compute: model,
@@ -144,12 +148,21 @@ pub(super) fn metrics() -> Vec<Metric> {
 }
 
 fn model(ctx: &Ctx, opts: &Options) -> Option<Reading> {
-    let resolved = ctx.model()?;
+    let pace = ctx.state.bridge.as_ref().map(|b| &b.pace);
+    // Under quota pacing the agent may run on another model than the
+    // session's, which is the only one Claude Code reports.
+    let moved = pace
+        .and_then(|p| p.model.as_deref())
+        .map(|id| ctx.registry.resolve(id, None, None));
+    let resolved = moved.as_ref().or(ctx.model())?;
     let family = resolved.name.split_whitespace().next().unwrap_or_default();
     let mut r = Reading::default()
         .set("name", &resolved.name)
         .set("family", family)
-        .set("id", ctx.input.model_id().unwrap_or_default());
+        .set("id", ctx.running_model().unwrap_or_default());
+    if pace.is_some_and(|p| p.model.is_some() || p.effort.is_some()) {
+        r = r.set("paced", "paced");
+    }
     let with_effort = opts.get("effort").and_then(|v| v.as_bool()).unwrap_or(true);
     if with_effort && let Some(level) = effort(ctx) {
         r = r.set("effort", level);
@@ -164,7 +177,14 @@ fn effort(ctx: &Ctx) -> Option<String> {
     if ctx.input.thinking.as_ref().and_then(|t| t.enabled) == Some(false) {
         return None;
     }
-    let level = ctx.input.effort.as_ref()?.level.as_deref()?.to_lowercase();
+    let paced = ctx
+        .state
+        .bridge
+        .as_ref()
+        .and_then(|b| b.pace.effort.as_deref());
+    let level = paced
+        .or(ctx.input.effort.as_ref()?.level.as_deref())?
+        .to_lowercase();
     Some(match level.as_str() {
         "low" => "Low".into(),
         "medium" => "Med".into(),
@@ -260,6 +280,37 @@ mod tests {
     }
 
     const OPUS: &str = r#""model": {"id": "claude-opus-4-8", "display_name": "Opus 4.8"}"#;
+
+    #[test]
+    fn shows_the_model_the_agent_moved_to() {
+        let json = format!(
+            r#"{{{OPUS}, "effort": {{"level": "xhigh"}}, "thinking": {{"enabled": true}}}}"#
+        );
+        let input = Input::parse(&json).unwrap();
+        let reg = Registry::default();
+        let text = |pace: &str| {
+            let bridge = serde_json::from_str(&format!(r#"{{"v": 1, "pace": {pace}}}"#)).unwrap();
+            let tz = FixedOffset::east_opt(0).unwrap();
+            let ctx = Ctx::new(&input, &reg, 0, tz, GlyphTier::Unicode).with_state(
+                crate::state::StateView {
+                    bridge: Some(std::rc::Rc::new(bridge)),
+                    ..Default::default()
+                },
+            );
+            let m = find("model").unwrap();
+            let r = read(m, &ctx, &Options::new()).unwrap();
+            crate::widgets::template::render(m.meta.templates[0], &r)
+                .iter()
+                .map(|p| p.text.as_str())
+                .collect::<String>()
+        };
+        assert_eq!(text("{}"), "Opus 4.8 · xHigh");
+        assert_eq!(
+            text(r#"{"model": "claude-sonnet-5-6", "effort": "low"}"#),
+            "Sonnet 5.6 · Low · paced"
+        );
+        assert_eq!(text(r#"{"effort": "medium"}"#), "Opus 4.8 · Med · paced");
+    }
 
     #[test]
     fn model_carries_the_effort_while_thinking() {

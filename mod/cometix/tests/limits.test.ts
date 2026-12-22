@@ -1,5 +1,5 @@
 import { describe as group, expect, test } from 'claude-code/testing'
-import { merge, modelIn, readLimits } from '../hooks/limits'
+import { describe, merge, modelIn, rate, readLimits, rows, span } from '../hooks/limits'
 
 const P = 'anthropic-ratelimit-unified-'
 const NOW = 1_798_000_000
@@ -67,5 +67,36 @@ group('limits', () => {
     expect(modelIn('{"model":"claude-fable-5-2","messages":[]}')).toBe('claude-fable-5-2')
     expect(modelIn(`{"messages":"${'x'.repeat(2_000)}","model":"claude-opus-5-6"}`)).toBe(undefined)
     expect(modelIn({ base64: '' })).toBe(undefined)
+  })
+
+  test('rates what is left against the time left', async () => {
+    const week = (used: number, days: number) => rate({ used, resetsAt: NOW + days * DAY }, 7 * DAY, NOW)
+    expect(week(0, 7)).toBe('steady')
+    expect(week(50, 3.5)).toBe('steady')
+    // Much left with little time: it would go unused.
+    expect(week(40, 1)).toBe('roomy')
+    // The same use is fine late in the week and a problem early.
+    expect(week(60, 2)).toBe('steady')
+    expect(week(60, 4)).toBe('tight')
+    expect(week(60, 6)).toBe('critical')
+    // The last few percent are never roomy, however close the reset.
+    expect(week(92, 0.1)).toBe('tight')
+    expect(week(98, 0.1)).toBe('critical')
+    expect(week(100, 1)).toBe('out')
+  })
+
+  test('describes the limits still running', async () => {
+    const all = rows(readLimits(FABLE, 'fable', {}).limits, NOW)
+    expect(describe(all, NOW, 0)).toBe(
+      [
+        'Quota:',
+        '- 5-hour limit, every model: 20% used, resets in 3h 50m. Rating: steady',
+        '- weekly limit, every model: 88% used, resets in 1d, gone in about 19h 38m at its average pace. Rating: tight',
+        '- weekly limit, Fable only: 95% used, resets in 1d, gone in about 7h 35m at its average pace. Rating: critical',
+      ].join('\n'),
+    )
+    expect(describe(all, NOW, 7_200)).toContain('Quota (read 2h ago; more may be used by now):')
+    expect(rows(readLimits(FABLE, 'fable', {}).limits, NOW + DAY)).toEqual([])
+    expect([span(20), span(3_600), span(2 * DAY + 4 * 3_600)]).toEqual(['1m', '1h', '2d 4h'])
   })
 })
