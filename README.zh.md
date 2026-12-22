@@ -143,7 +143,7 @@ cp target/release/ccometixline ~/.claude/ccline/ccline
 | 身份 | `model`（含推理强度）、`output_style`、`vim`、`agent` |
 | 会话 | `session_name`、`duration` |
 | 上下文 | `context`、`context.trend`、`context.to_compact`、`context.breakdown`¹ |
-| 额度 | `quota.5h`、`quota.7d`、`quota.spend`、`quota.eta` |
+| 额度 | `quota.5h`、`quota.7d`、`quota.fable`¹、`quota.spend`、`quota.eta` |
 | 费用 | `cost`、`cost.rate`（每小时）、`cost.today`（所有会话） |
 | 缓存 | `cache`（距变冷的时间、命中率、未命中）、`cache.cold_cost` |
 | 代码 | `dir`、`git`、`repo`、`pr`、`worktree`、`lines` |
@@ -232,6 +232,10 @@ ccline mod uninstall
 ```
 
 要让这些数值实时刷新，需要 Claude Code 定时重绘状态栏：在 Claude Code 页把 `refreshInterval` 设为 2 秒。
+
+### Fable 额度
+
+Claude Code 的状态栏输入里有 5 小时和每周额度，但没有 Fable 单独的额度。mod 从 Claude Code 本来就会收到的响应头里读取它，自己不发任何请求，也不接触你的登录凭据。`quota.fable` 用同样的配速条显示它，每个会话收到第一个响应后才会出现。只有 Fable 的响应会标明这项额度，所以 Fable 需要在这台机器上回复过一次；之后任何模型的响应都能更新它。
 
 ## 命令
 

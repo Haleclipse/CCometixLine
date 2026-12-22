@@ -417,10 +417,15 @@ impl ClaudePage {
             Self::info(
                 pane,
                 "adds",
-                Span::raw("context by kind, compact point,"),
+                Span::raw("Fable limit, context by kind,"),
                 width,
             ),
-            Self::info(pane, "", Span::raw("tools, agents, turn timing"), width),
+            Self::info(
+                pane,
+                "",
+                Span::raw("compact point, tools, agents, timing"),
+                width,
+            ),
         ];
         f.render_widget(Paragraph::new(text).block(block), area);
     }

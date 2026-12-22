@@ -7,6 +7,7 @@
 //! The mod's writes aren't atomic (mods can't rename), so a read that
 //! catches one half done is tried again once, then skipped for this render.
 
+use crate::input::Window;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -34,6 +35,27 @@ pub struct Bridge {
     /// Tool calls running now.
     pub tools: Vec<Tool>,
     pub agents: Vec<Agent>,
+    /// Weekly limits that bind one model family only.
+    pub limits: Vec<ModelLimit>,
+}
+
+/// A model family's own weekly limit, from the rate-limit headers of Claude
+/// Code's model responses.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct ModelLimit {
+    /// Lowercase family: `fable`.
+    pub model: String,
+    #[serde(flatten)]
+    pub window: Window,
+}
+
+impl Bridge {
+    /// The weekly limit of `family`'s own.
+    pub fn limit(&self, family: &str) -> Option<&Window> {
+        let limit = self.limits.iter().find(|l| l.model == family)?;
+        Some(&limit.window)
+    }
 }
 
 /// The context window as `/context` breaks it down.
@@ -198,6 +220,7 @@ mod tests {
       "tools": [{"name": "Edit", "since": 1790808770000}],
       "agents": [{"id": "a1", "type": "Explore", "status": "running"},
                  {"id": "a2", "type": "general-purpose", "status": "completed"}],
+      "limits": [{"model": "fable", "used_percentage": 70, "resets_at": 1791000000}],
       "future": {"ignored": true}
     }"#;
     const NOW: i64 = 1790808780000;
@@ -210,6 +233,9 @@ mod tests {
         assert_eq!(ctx.categories.iter().filter(|c| c.is_used()).count(), 2);
         assert_eq!(b.turn.as_ref().unwrap().ttft_ms, Some(820));
         assert_eq!(b.agents.iter().filter(|a| a.is_active()).count(), 1);
+        assert_eq!(b.limit("fable").unwrap().used_percentage, Some(70.0));
+        assert_eq!(b.limit("fable").unwrap().resets_at, Some(1791000000.0));
+        assert_eq!(b.limit("opus"), None);
         // Another session's, or a stale one, isn't used.
         assert_eq!(parse(SAMPLE, "s2", NOW), Ok(None));
         assert_eq!(parse(SAMPLE, "s1", NOW + MAX_AGE_MS), Ok(None));

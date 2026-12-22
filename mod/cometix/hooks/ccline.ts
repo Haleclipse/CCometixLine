@@ -4,10 +4,14 @@
 // it renders. It draws no UI and changes nothing about the session: every
 // hook passes its event on untouched.
 //
+// The rate limits come off the responses Claude Code gets anyway: the mod
+// makes no requests of its own.
+//
 // Written by ccline from the copy built into it. Format: src/state/bridge.rs
 // in CCometixLine.
 
 import type { EngineInterface, Register } from 'claude-code'
+import { type Limits, type Scopes, familyOf, hasLimits, merge, modelIn, readLimits } from './limits'
 
 type $ = EngineInterface
 
@@ -17,6 +21,8 @@ const VERSION = 1
 const FLUSH_MS = 200
 /** A response that streamed for less than this gives no speed. */
 const MIN_STREAM_MS = 100
+/** The engine's model requests, and not its token counts. */
+const MESSAGES = /\/v1\/messages(\?|$)/
 
 type Category = { name: string; kind: string; tokens: number }
 type Context = {
@@ -49,6 +55,9 @@ const live = {
   turn: undefined as Turn | undefined,
   agents: [] as Agent[],
   tools: new Map<string, Tool>(),
+  limits: { models: {} } as Limits,
+  scopes: {} as Scopes,
+  isUnsaved: false,
   pending: false,
   seq: 0,
 }
@@ -101,8 +110,26 @@ async function write($: $) {
       turn: live.turn,
       tools: [...live.tools.values()],
       agents: live.agents,
+      limits: Object.entries(live.limits.models).map(([model, w]) => ({
+        model,
+        used_percentage: w.used,
+        resets_at: w.resetsAt,
+      })),
     }
     await $.fs.write(`${to}/${live.session}.json`, JSON.stringify(doc))
+  } catch {}
+  try {
+    if (!live.isUnsaved) return
+    live.isUnsaved = false
+    await $.store.set('limits', { scopes: live.scopes })
+  } catch {}
+}
+
+// Scope ids earlier sessions learned stay known.
+async function recall($: $) {
+  try {
+    const kept = (await $.store.get('limits')) as { scopes?: Scopes } | undefined
+    live.scopes = { ...kept?.scopes, ...live.scopes }
   } catch {}
 }
 
@@ -150,6 +177,19 @@ async function now($: $): Promise<number> {
   return $.clock.now()
 }
 
+// Take the limits off one of the engine's own model responses.
+async function observe($: $, headers: Record<string, string>, model?: string) {
+  if (!hasLimits(headers)) return
+  const read = readLimits(headers, familyOf(model), live.scopes)
+  const before = JSON.stringify([live.limits, live.scopes])
+  live.limits = merge(live.limits, read.limits)
+  live.scopes = read.scopes
+  if (JSON.stringify([live.limits, live.scopes]) !== before) {
+    live.isUnsaved = true
+    flush($)
+  }
+}
+
 // One main-loop request is done: its time to first token and its speed,
 // shown while the turn goes on rather than once it ends.
 function timed(sent: number, first: number, last: number, output?: number, model?: string) {
@@ -171,6 +211,7 @@ export const register: Register = (on) => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     try {
+      await recall($)
       await follow($)
       await measure($)
       await write($)
@@ -229,6 +270,17 @@ export const register: Register = (on) => {
       // as a for-await loop would.
       if (!ended) await stream.return?.(undefined as never)
     }
+  })
+
+  // The account's limits, off the responses to Claude Code's own requests.
+  on('http.fetch', { url: MESSAGES }, async ($, e, next) => {
+    const answered = await next(e)
+    try {
+      if (next.origin.plugin === 'engine' && answered.value) {
+        await observe($, answered.value.headers, modelIn(e.init?.body))
+      }
+    } catch {}
+    return answered
   })
 
   on('turn.complete', async ($, e, next) => {

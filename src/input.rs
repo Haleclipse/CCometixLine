@@ -147,7 +147,7 @@ pub struct RateLimits {
     pub spend_limit: Option<SpendLimit>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Window {
     pub used_percentage: Option<f64>,

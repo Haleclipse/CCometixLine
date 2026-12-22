@@ -143,7 +143,7 @@ Keys everywhere: `^S` save, `^Z` / `^Y` undo and redo, `^P` command palette, `[`
 | Identity | `model` (with reasoning effort), `output_style`, `vim`, `agent` |
 | Session | `session_name`, `duration` |
 | Context | `context`, `context.trend`, `context.to_compact`, `context.breakdown`¹ |
-| Quota | `quota.5h`, `quota.7d`, `quota.spend`, `quota.eta` |
+| Quota | `quota.5h`, `quota.7d`, `quota.fable`¹, `quota.spend`, `quota.eta` |
 | Cost | `cost`, `cost.rate` (per hour), `cost.today` (all sessions) |
 | Cache | `cache` (time until cold, hit ratio, misses), `cache.cold_cost` |
 | Code | `dir`, `git`, `repo`, `pr`, `worktree`, `lines` |
@@ -232,6 +232,10 @@ ccline mod uninstall
 ```
 
 Live values need Claude Code to redraw the status line on a timer: set `refreshInterval` to 2 seconds on the Claude Code page.
+
+### Fable limit
+
+Claude Code's status line input has the 5-hour and weekly limits but not Fable's own. The mod reads it from the headers of the responses Claude Code already gets; it makes no requests and never touches your sign-in. `quota.fable` draws it with the same pace bar, from the first response of a session on. Only Fable's responses name the limit, so Fable has to have answered once on this machine; after that any model's response keeps it current.
 
 ## Commands
 

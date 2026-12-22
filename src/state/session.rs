@@ -1,6 +1,7 @@
 //! Per-session history: one sample per change, plus the last input for
 //! replay in the TUI.
 
+use super::bridge::Bridge;
 use super::{dir, prompt_key, read_json, safe_name, sometimes, sweep, write_json};
 use crate::input::Input;
 use serde::{Deserialize, Serialize};
@@ -35,11 +36,17 @@ pub struct Sample {
     pub d7: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub d7_reset: Option<i64>,
+    /// The weekly Fable limit, when the companion mod reports it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fable: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fable_reset: Option<i64>,
 }
 
 impl Sample {
-    pub fn from_input(input: &Input, now: i64) -> Sample {
+    pub fn from_input(input: &Input, bridge: Option<&Bridge>, now: i64) -> Sample {
         let rl = input.rate_limits.as_ref();
+        let fable = bridge.and_then(|b| b.limit("fable"));
         Sample {
             t: now,
             p: input.prompt_id.as_deref().map(prompt_key),
@@ -57,6 +64,8 @@ impl Sample {
             d7_reset: rl
                 .and_then(|r| r.seven_day.as_ref()?.resets_at)
                 .map(|t| t as i64),
+            fable: fable.and_then(|w| w.used_percentage),
+            fable_reset: fable.and_then(|w| w.resets_at).map(|t| t as i64),
         }
     }
 

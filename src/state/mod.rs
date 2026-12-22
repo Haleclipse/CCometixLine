@@ -181,7 +181,11 @@ pub fn observe(
     now: i64,
     tz: FixedOffset,
 ) -> StateView {
-    let current = Sample::from_input(input, now);
+    let bridge = input
+        .session_id
+        .as_deref()
+        .and_then(|id| bridge::read(id, now * 1000));
+    let current = Sample::from_input(input, bridge.as_ref(), now);
     let Some(id) = input
         .session_id
         .as_deref()
@@ -231,7 +235,7 @@ pub fn observe(
         samples,
         today_cost,
         latest_version: None,
-        bridge: bridge::read(id, now * 1000).map(std::rc::Rc::new),
+        bridge: bridge.map(std::rc::Rc::new),
     }
 }
 
