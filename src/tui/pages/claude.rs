@@ -482,7 +482,7 @@ impl ClaudePage {
     }
 
     fn handle_agents(&mut self, key: KeyEvent) -> Outcome {
-        match (self.rows[1], key.code) {
+        match (self.rows[Pane::Agents as usize], key.code) {
             (0, KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right) => {
                 let on = self
                     .current()
@@ -504,7 +504,7 @@ impl ClaudePage {
 
     fn handle_updates(&mut self, key: KeyEvent, doc: &mut Doc) -> Outcome {
         let forward = !matches!(key.code, KeyCode::Left);
-        match (self.rows[2], key.code) {
+        match (self.rows[Pane::Updates as usize], key.code) {
             (0, KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right) => {
                 doc.edit(|c, _| c.update.check = !c.update.check);
                 Outcome::Consumed
