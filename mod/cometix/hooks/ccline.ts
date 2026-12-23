@@ -20,6 +20,7 @@ import {
   type Rating,
   type Scopes,
   POLICY,
+  barred,
   capitalized,
   describe,
   familyOf,
@@ -126,6 +127,7 @@ function reset(session: string) {
   live.turn = undefined
   live.agents = []
   live.tools.clear()
+  live.own = {}
   live.model = undefined
   live.effort = undefined
   live.told = undefined
@@ -167,15 +169,18 @@ async function write($: $) {
     }
     await $.fs.write(`${to}/${live.session}.json`, JSON.stringify(doc))
   } catch {}
+  if (!live.isUnsaved) return
+  live.isUnsaved = false
   try {
-    if (!live.isUnsaved) return
-    live.isUnsaved = false
     await $.store.set('limits', { at: live.readAt, limits: live.limits, scopes: live.scopes })
-  } catch {}
+  } catch {
+    live.isUnsaved = true
+  }
 }
 
 // The last session's reading: scope ids stay known, and the first prompt has
-// figures to go by before this session's first response brings its own.
+// figures to go by before this session's first response brings its own. Not
+// Fable's: were the account another one, Fable could be billed separately.
 async function recall($: $) {
   try {
     const kept = (await $.store.get('limits')) as
@@ -183,7 +188,7 @@ async function recall($: $) {
       | undefined
     live.scopes = { ...kept?.scopes, ...live.scopes }
     if (live.isFresh || !kept?.at || !kept.limits?.models) return
-    live.limits = kept.limits
+    live.limits = { ...kept.limits, models: {} }
     live.readAt = kept.at
   } catch {}
 }
@@ -233,23 +238,27 @@ async function now($: $): Promise<number> {
 }
 
 // Take the limits off one of the engine's own model responses.
-async function observe($: $, headers: Record<string, string>, model?: string) {
+async function observe($: $, status: number, headers: Record<string, string>, model?: string) {
   if (!hasLimits(headers)) {
-    // Not a subscription, so another account's figures don't apply either.
-    if (!live.isFresh) live.limits = { models: {} }
+    // An answer without them is no subscription's, so what an account had
+    // before doesn't apply. An error may just leave them out.
+    if (status < 200 || status >= 300 || !rows(live.limits, 0).length) return
+    live.limits = { models: {} }
+    live.isUnsaved = true
+    flush($)
     return
   }
+  const at = await now($)
   const read = readLimits(headers, familyOf(model), live.scopes)
   const before = JSON.stringify([live.isFresh, live.limits, live.scopes])
   // The last session's may be another account's: none of it is kept.
-  live.limits = merge(live.isFresh ? live.limits : { models: {} }, read.limits)
+  live.limits = merge(live.isFresh ? live.limits : { models: {} }, read.limits, at / 1_000)
   live.scopes = read.scopes
   live.isFresh = true
-  live.readAt = await now($)
-  if (JSON.stringify([true, live.limits, live.scopes]) !== before) {
-    live.isUnsaved = true
-    flush($)
-  }
+  live.readAt = at
+  // The time alone is saved with the next write, not worth one of its own.
+  live.isUnsaved = true
+  if (JSON.stringify([true, live.limits, live.scopes]) !== before) flush($)
 }
 
 // The quota note, when there is something new to say: with a prompt, after a
@@ -270,18 +279,19 @@ async function note($: $, isMidTurn: boolean): Promise<string | undefined> {
       return r.rating !== was.rating || Math.abs(r.used - was.used) >= NOTE_POINTS
     })
   if (!isDue) return undefined
-  live.told = {
-    at: s,
-    limits: Object.fromEntries(all.map((r) => [r.key, { used: r.used, rating: r.rating }])),
-  }
-  const model = live.own.model ?? (await $.session.model())
-  const own = [`The user's setting for you: ${model}`]
-  if (live.own.effort !== undefined) own.push(`at ${live.own.effort} effort`)
+  // The user may have changed the model since the last request.
+  const model = (await $.session.model().catch(() => undefined)) ?? live.own.model
+  const own = [`The user's setting for you: ${model ?? 'unknown'}`]
+  if (live.own.effort !== undefined && familyOf(model) === familyOf(live.own.model)) own.push(`at ${live.own.effort} effort`)
   const chosen = [
     live.model && `model ${live.model.to}`,
     live.effort && `effort ${live.effort.to}`,
   ].filter(Boolean)
   if (chosen.length > 0) own.push(`(you chose ${chosen.join(', ')} over it)`)
+  live.told = {
+    at: s,
+    limits: Object.fromEntries(all.map((r) => [r.key, { used: r.used, rating: r.rating }])),
+  }
   return `${describe(all, s, s - live.readAt / 1_000)}\n${own.join(' ')}.`
 }
 
@@ -300,14 +310,8 @@ function choose(
   }
   const isOwn = model === RESET || model === familyOf(live.own.model)
   if (model !== undefined && !isOwn) {
-    const all = rows(live.limits, at / 1_000)
-    if (model === 'fable' && !all.some((r) => r.family === 'fable')) {
-      return {
-        deny: 'No weekly Fable limit has been seen on this account, so Fable may be billed separately. The user can switch with /model.',
-      }
-    }
-    const out = all.find((r) => r.rating === 'out' && (!r.family || r.family === model))
-    if (out) return { deny: `The ${out.label} is used up.` }
+    const deny = barred(String(model), rows(live.limits, at / 1_000))
+    if (deny) return { deny }
   }
   const said: string[] = []
   if (model !== undefined) {
@@ -463,7 +467,7 @@ export const register: Register = (on, options) => {
     const answered = await next(e)
     try {
       if (next.origin.plugin === 'engine' && answered.value) {
-        await observe($, answered.value.headers, modelIn(e.init?.body))
+        await observe($, answered.value.status, answered.value.headers, modelIn(e.init?.body))
       }
     } catch {}
     return answered

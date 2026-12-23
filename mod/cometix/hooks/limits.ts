@@ -89,12 +89,19 @@ export function readLimits(
   return { limits, scopes }
 }
 
-/** `read` over what was known: a response needn't state every limit. */
-export function merge(known: Limits, read: Limits): Limits {
+/**
+ * `read` over what was known: a response needn't state every limit. Nothing
+ * known is kept when the week ends at another time than it did while that
+ * week still runs, as the account is then another one.
+ */
+export function merge(known: Limits, read: Limits, now: number): Limits {
+  const [was, is] = [known.sevenDay?.resetsAt, read.sevenDay?.resetsAt]
+  const isOther = was !== undefined && is !== undefined && was > now && Math.abs(is - was) >= 60
+  const kept: Limits = isOther ? { models: {} } : known
   return {
-    fiveHour: read.fiveHour ?? known.fiveHour,
-    sevenDay: read.sevenDay ?? known.sevenDay,
-    models: { ...known.models, ...read.models },
+    fiveHour: read.fiveHour ?? kept.fiveHour,
+    sevenDay: read.sevenDay ?? kept.sevenDay,
+    models: { ...kept.models, ...read.models },
   }
 }
 
@@ -129,6 +136,15 @@ export function rows(limits: Limits, now: number): Row[] {
   return all.flatMap(({ w, ...row }) =>
     w && w.resetsAt > now ? [{ ...row, ...w, rating: rate(w, row.length, now) }] : [],
   )
+}
+
+/** Why the agent can't choose `family` for itself, if it can't. */
+export function barred(family: string, all: Row[]): string | undefined {
+  if (family === 'fable' && !all.some((r) => r.family === 'fable')) {
+    return 'No weekly Fable limit has been seen on this account, so Fable may be billed separately. The user can switch with /model.'
+  }
+  const out = all.find((r) => r.rating === 'out' && (!r.family || r.family === family))
+  return out && `The ${out.label} is used up.`
 }
 
 export function isWorse(a: Rating, b: Rating): boolean {

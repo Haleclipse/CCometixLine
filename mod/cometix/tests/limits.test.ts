@@ -1,5 +1,5 @@
 import { describe as group, expect, test } from 'claude-code/testing'
-import { describe, merge, modelIn, rate, readLimits, rows, span } from '../hooks/limits'
+import { barred, describe, merge, modelIn, rate, readLimits, rows, span } from '../hooks/limits'
 
 const P = 'anthropic-ratelimit-unified-'
 const NOW = 1_798_000_000
@@ -52,7 +52,32 @@ group('limits', () => {
   test('a limit a response leaves out keeps its last reading', async () => {
     const known = readLimits(FABLE, 'fable', {}).limits
     const next = readLimits({ [`${P}5h-utilization`]: '0.3', [`${P}5h-reset`]: '5' }, 'opus', {}).limits
-    expect(merge(known, next)).toEqual({ ...known, fiveHour: { used: 30, resetsAt: 5 } })
+    expect(merge(known, next, NOW)).toEqual({ ...known, fiveHour: { used: 30, resetsAt: 5 } })
+  })
+
+  test('another account keeps nothing of the last one', async () => {
+    const known = readLimits(FABLE, 'fable', {}).limits
+    const week = (resetsAt: number) => ({ sevenDay: { used: 1, resetsAt }, models: {} })
+    expect(merge(known, week(NOW + 3 * DAY), NOW)).toEqual({ ...week(NOW + 3 * DAY), fiveHour: undefined })
+    // The same week, or the next one of the same account, is no such change.
+    expect(merge(known, week(NOW + DAY), NOW).models).toEqual(known.models)
+    expect(merge(known, week(NOW + 8 * DAY), NOW + DAY).fiveHour).toEqual(known.fiveHour)
+  })
+
+  test('says what rules a model out', async () => {
+    const limits = (used: number, fable?: number) =>
+      rows(
+        {
+          sevenDay: { used, resetsAt: NOW + DAY },
+          models: fable === undefined ? {} : { fable: { used: fable, resetsAt: NOW + DAY } },
+        },
+        NOW,
+      )
+    expect(barred('fable', limits(50, 60))).toBe(undefined)
+    expect(barred('fable', limits(50, 100))).toContain('Fable only is used up')
+    expect(barred('opus', limits(50, 100))).toBe(undefined)
+    expect(barred('opus', limits(100))).toContain('every model is used up')
+    expect(barred('fable', limits(50))).toContain('may be billed separately')
   })
 
   test('odd headers leave a limit out', async () => {

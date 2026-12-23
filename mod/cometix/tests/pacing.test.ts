@@ -18,6 +18,7 @@ function engine(on: On, kept?: Record<string, unknown>) {
     files: [] as string[],
     tools: [] as string[],
     isFailing: false,
+    session: 's1',
     /** What the store holds under `limits`. */
     kept,
   }
@@ -28,7 +29,7 @@ function engine(on: On, kept?: Record<string, unknown>) {
     seen.files.push(String(e.text))
     return { value: undefined }
   })
-  on('session.id', () => ({ value: 's1' }))
+  on('session.id', () => ({ value: seen.session }))
   on('session.model', () => ({ value: OPUS }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.compact', () => ({ messages: SUMMARY }))
@@ -109,9 +110,14 @@ test('tells the agent what is left, and again when it moves', ON, async ($, on) 
   expect(seen.tools).toEqual(['pace'])
   const composed = await $.prompt.compose(COMPOSE)
   expect(composed.sections.map((s) => s.id)).toEqual(['intro', 'cometix:pacing'])
+  for (const part of ['# Quota pacing', '- critical: no subagents', PACE, "don't choose Fable"]) {
+    expect(composed.sections[1]?.text).toContain(part)
+  }
 
   await say($)
-  expect(seen.contexts[0]?.[0]).toContain('weekly limit, Fable only: 50% used, resets in 3d 12h. Rating: steady')
+  expect(seen.contexts[0]?.[0]).toContain('weekly limit, every model: 50% used, resets in 3d 12h. Rating: steady')
+  // The last session's account may have been another, so Fable waits.
+  expect(seen.contexts[0]?.[0]).not.toContain('Fable')
   expect(seen.contexts[0]?.[0]).toContain(`The user's setting for you: ${OPUS}.`)
   // Nothing moved: nothing to say. Two points are not news; six are.
   await say($)
@@ -163,28 +169,46 @@ test('the agent moves itself, until the user picks otherwise', ON, async ($, on)
   expect(await shown()).toEqual({})
 })
 
+test("another session's settings are not told as this one's", ON, async ($, on) => {
+  const { seen } = engine(on, kept(50))
+  await start($)
+  await step($, 0, { effort: 'max' })
+  await say($)
+  expect(seen.contexts[0]?.[0]).toContain(`${OPUS} at max effort.`)
+  seen.session = 's2'
+  await say($)
+  expect(seen.contexts[1]?.[0]).toContain(`The user's setting for you: ${OPUS}.`)
+})
+
 test('a chosen model that fails is given up', ON, async ($, on) => {
   const { seen } = engine(on, kept(50))
   await start($)
   await step($)
-  await pace($, { model: 'fable' })
+  await pace($, { model: 'sonnet' })
   seen.isFailing = true
   await step($, 1)
   seen.isFailing = false
   await step($, 2)
-  expect(seen.steps.map((s) => s.model)).toEqual([OPUS, 'fable', OPUS])
+  expect(seen.steps.map((s) => s.model)).toEqual([OPUS, 'sonnet', OPUS])
 })
 
 test('refuses what the limits rule out', ON, async ($, on) => {
-  engine(on, kept(50, 100))
+  const { seen } = engine(on, kept(50))
   await start($)
   await step($)
-  expect((await pace($, { model: 'fable' })).deny).toContain('Fable only is used up')
   expect((await pace($, {})).deny).toContain('Give a model')
   expect((await pace($, { model: 'gpt' })).deny).toContain('model is one of')
   expect((await pace($, { effort: 'low', agentId: 'a1' })).deny).toContain('main conversation')
-  // Its own family is the user's setting, whatever the version.
+  // Its own family is the user's setting, whatever the version, and ends a
+  // choice made before.
+  await pace($, { model: 'sonnet' })
+  await step($, 1)
   expect(String((await pace($, { model: 'opus' })).result)).toContain(`user's model (${OPUS})`)
+  await step($, 2)
+  expect(seen.steps.slice(1).map((s) => s.model)).toEqual(['sonnet', OPUS])
+  seen.kept = kept(100)
+  await start($)
+  expect((await pace($, { model: 'sonnet' })).deny).toContain('every model is used up')
 })
 
 test('no Fable limit seen: Fable could be billed, so it is refused', ON, async ($, on) => {
