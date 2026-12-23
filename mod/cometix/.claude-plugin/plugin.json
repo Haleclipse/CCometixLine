@@ -6,5 +6,13 @@
   "homepage": "https://github.com/Haleclipse/CCometixLine",
   "version": "2.0.0",
   "license": "MIT",
-  "keywords": ["statusline", "ccline"]
+  "keywords": ["statusline", "ccline"],
+  "userConfig": {
+    "pace_agents": {
+      "type": "boolean",
+      "title": "Quota pacing",
+      "description": "Tell Claude what is left of your rate limits and when they reset, and let it choose its own model and effort and its subagents' model, effort and number accordingly.",
+      "default": false
+    }
+  }
 }

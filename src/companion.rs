@@ -16,7 +16,7 @@ pub const PLUGIN: &str = "cometix@ccline";
 const STEP_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// The marketplace's files, relative to its root.
-const FILES: [(&str, &str); 4] = [
+const FILES: [(&str, &str); 5] = [
     (
         ".claude-plugin/marketplace.json",
         include_str!("../mod/.claude-plugin/marketplace.json"),
@@ -32,6 +32,10 @@ const FILES: [(&str, &str); 4] = [
     (
         "cometix/hooks/ccline.ts",
         include_str!("../mod/cometix/hooks/ccline.ts"),
+    ),
+    (
+        "cometix/hooks/limits.ts",
+        include_str!("../mod/cometix/hooks/limits.ts"),
     ),
 ];
 
@@ -334,7 +338,26 @@ mod tests {
         let hooks = std::fs::read_to_string(root.join("cometix/hooks/hooks.json")).unwrap();
         assert!(hooks.contains("./ccline.ts"));
         assert!(root.join("cometix/hooks/ccline.ts").exists());
+        assert!(root.join("cometix/hooks/limits.ts").exists());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The mod reads what Claude Code's own requests bring back; it never
+    /// spends the session's sign-in on requests of its own.
+    #[test]
+    fn the_mod_makes_no_requests() {
+        for (rel, text) in FILES {
+            for call in [
+                "$.http",
+                "$.model",
+                "$.process",
+                "session.authorize",
+                "session.identity",
+                "oauth",
+            ] {
+                assert!(!text.contains(call), "{rel} uses {call}");
+            }
+        }
     }
 
     #[test]

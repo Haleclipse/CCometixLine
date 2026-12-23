@@ -143,7 +143,7 @@ Keys everywhere: `^S` save, `^Z` / `^Y` undo and redo, `^P` command palette, `[`
 | Identity | `model` (with reasoning effort), `output_style`, `vim`, `agent` |
 | Session | `session_name`, `duration` |
 | Context | `context`, `context.trend`, `context.to_compact`, `context.breakdown`¹ |
-| Quota | `quota.5h`, `quota.7d`, `quota.spend`, `quota.eta` |
+| Quota | `quota.5h`, `quota.7d`, `quota.fable`¹, `quota.spend`, `quota.eta` |
 | Cost | `cost`, `cost.rate` (per hour), `cost.today` (all sessions) |
 | Cache | `cache` (time until cold, hit ratio, misses), `cache.cold_cost` |
 | Code | `dir`, `git`, `repo`, `pr`, `worktree`, `lines` |
@@ -232,6 +232,21 @@ ccline mod uninstall
 ```
 
 Live values need Claude Code to redraw the status line on a timer: set `refreshInterval` to 2 seconds on the Claude Code page.
+
+### Fable limit
+
+Claude Code's status line input has the 5-hour and weekly limits but not Fable's own. The mod reads it from the headers of the responses Claude Code already gets; it makes no requests and never touches your sign-in. `quota.fable` draws it with the same pace bar, from the first response of a session on. Only Fable's responses name the limit, so Fable has to have answered once on this machine; after that any model's response keeps it current. Sessions share the newest reading, so one without the mod shows it too, once Claude Code gives it the weekly limit.
+
+### Quota pacing
+
+Off by default. When on, the agent sees what is left of each limit and when it resets, and picks its own model and effort, and the model, effort and number of its subagents, to match: more when quota would go unused, less when it is running out. What you say in the conversation or in `CLAUDE.md` comes first.
+
+Turn it on with "pacing" on the Claude Code page, or "Quota pacing" in Claude Code's `/config`.
+
+- Each limit is rated by what is left against the time left: roomy, steady, tight, critical or out. The agent gets a note when a rating changes, a limit moves 5 points or an hour passes.
+- A model it picks for itself applies from its next step, an effort from your next message. `model` then shows what is really running, with `paced`. Setting the model or effort yourself ends its choice.
+- A new model reads the whole conversation uncached, so the agent is told to switch only ahead of substantial work.
+- It never picks Fable for itself when no Fable limit is known, as Fable may then be billed separately.
 
 ## Commands
 

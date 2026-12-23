@@ -2,7 +2,7 @@
 //! replay in the TUI.
 
 use super::{dir, prompt_key, read_json, safe_name, sometimes, sweep, write_json};
-use crate::input::Input;
+use crate::input::{Input, Window};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -35,10 +35,15 @@ pub struct Sample {
     pub d7: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub d7_reset: Option<i64>,
+    /// The weekly Fable limit, when the companion mod reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fable: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fable_reset: Option<i64>,
 }
 
 impl Sample {
-    pub fn from_input(input: &Input, now: i64) -> Sample {
+    pub fn from_input(input: &Input, fable: Option<&Window>, now: i64) -> Sample {
         let rl = input.rate_limits.as_ref();
         Sample {
             t: now,
@@ -57,6 +62,8 @@ impl Sample {
             d7_reset: rl
                 .and_then(|r| r.seven_day.as_ref()?.resets_at)
                 .map(|t| t as i64),
+            fable: fable.and_then(|w| w.used_percentage),
+            fable_reset: fable.and_then(|w| w.resets_at).map(|t| t as i64),
         }
     }
 

@@ -37,7 +37,8 @@ const NORMAL_BRIDGE: &str = r#"{"v": 1, "updated_at": 0,
                    {"name": "Autocompact buffer", "kind": "buffer", "tokens": 33000}]},
   "turn": {"model": "claude-opus-4-8", "ttft_ms": 820, "tps": 74.2, "duration_ms": 41000, "output_tokens": 1400},
   "tools": [{"name": "Bash", "since": -14000}],
-  "agents": [{"id": "a1", "type": "Explore", "status": "running", "description": "Explore test fixtures"}]}"#;
+  "agents": [{"id": "a1", "type": "Explore", "status": "running", "description": "Explore test fixtures"}],
+  "limits": [{"model": "fable", "used_percentage": 58, "resets_at": 176400}]}"#;
 
 const NEAR_FULL_BRIDGE: &str = r#"{"v": 1, "updated_at": 0,
   "context": {"threshold": 167000, "auto": true, "window": 200000, "used": 182000,
@@ -526,6 +527,9 @@ impl Scenario {
         for t in &mut b.tools {
             t.since += at;
         }
+        for l in &mut b.limits {
+            l.window.resets_at = l.window.resets_at.map(|t| t + now as f64);
+        }
         Some(b)
     }
 
@@ -538,7 +542,9 @@ impl Scenario {
 
     /// The session's history up to `now`, ending with the current render.
     pub fn state(&self, now: i64) -> StateView {
-        let current = Sample::from_input(&self.input(now), now);
+        let bridge = self.bridge(now);
+        let fable = bridge.as_ref().and_then(|b| b.limit("fable")).cloned();
+        let current = Sample::from_input(&self.input(now), fable.as_ref(), now);
         let samples = self
             .history
             .iter()
@@ -551,6 +557,8 @@ impl Scenario {
                 h5_reset: current.h5_reset,
                 d7: current.d7,
                 d7_reset: current.d7_reset,
+                fable: current.fable,
+                fable_reset: current.fable_reset,
             })
             .chain(std::iter::once(current))
             .collect();
@@ -558,7 +566,8 @@ impl Scenario {
             samples,
             today_cost: self.today,
             latest_version: self.latest.map(str::to_string),
-            bridge: self.bridge(now).map(std::rc::Rc::new),
+            bridge: bridge.map(std::rc::Rc::new),
+            fable,
         }
     }
 }

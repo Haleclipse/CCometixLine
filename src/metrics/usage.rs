@@ -37,6 +37,8 @@ fn meta(
 
 const WINDOW_FIELDS: &[&str] = &["pct", "reset", "left", "pace", "arrow", "eta"];
 const WINDOW_TEMPLATES: [&str; 3] = ["{pct}%[ · {reset}]", "{pct}%", "{pct}%"];
+/// Named, as nothing else tells it from the weekly limit beside it.
+const FABLE_TEMPLATES: [&str; 3] = ["Fable {pct}%[ · {reset}]", "Fable {pct}%", "F {pct}%"];
 
 pub(super) fn metrics() -> Vec<Metric> {
     vec![
@@ -90,6 +92,25 @@ pub(super) fn metrics() -> Vec<Metric> {
                 )
             },
             compute: seven_day,
+        },
+        Metric {
+            meta: MetricMeta {
+                widget: WidgetKind::Pace,
+                templates: FABLE_TEMPLATES,
+                fields: WINDOW_FIELDS,
+                levels: LEVELS,
+                min_cc: Some(gate::MODS),
+                needs_mod: true,
+                priority: 3,
+                ..meta(
+                    "quota.fable",
+                    Category::Quota,
+                    "Fable limit",
+                    "Subscription weekly window for Fable alone",
+                    IconKey::Quota,
+                )
+            },
+            compute: fable,
         },
         Metric {
             meta: MetricMeta {
@@ -278,6 +299,13 @@ fn seven_day(ctx: &Ctx, _: &Options) -> Option<Reading> {
     )
 }
 
+/// Fable's own weekly window. The status line input lacks it; the mod reads it
+/// off Claude Code's model responses.
+fn fable(ctx: &Ctx, _: &Options) -> Option<Reading> {
+    let w = ctx.state.fable()?;
+    window(w, SEVEN_DAYS, Limit::Fable, ctx)
+}
+
 /// A spend limit as a window, and the window's length.
 fn spend_window(s: &SpendLimit) -> (Window, i64) {
     let length = match s.period.as_deref() {
@@ -312,13 +340,20 @@ fn spend(ctx: &Ctx, _: &Options) -> Option<Reading> {
 }
 
 /// The limit that runs out first at the current pace, if any runs out
-/// before it resets.
+/// before it resets. Fable's own counts only while Fable is running.
 fn quota_eta(ctx: &Ctx, _: &Options) -> Option<Reading> {
-    let rl = ctx.input.rate_limits.as_ref()?;
-    let spend = rl.spend_limit.as_ref().map(spend_window);
+    let rl = ctx.input.rate_limits.as_ref();
+    let spend = rl.and_then(|r| r.spend_limit.as_ref()).map(spend_window);
+    let five_hour = rl.and_then(|r| r.five_hour.as_ref());
+    let seven_day = rl.and_then(|r| r.seven_day.as_ref());
+    let fable = ctx
+        .running_model()
+        .filter(|id| id.to_lowercase().contains("fable"))
+        .and_then(|_| ctx.state.fable());
     let windows = [
-        ("5h", Limit::FiveHour, rl.five_hour.as_ref(), FIVE_HOURS),
-        ("7d", Limit::SevenDay, rl.seven_day.as_ref(), SEVEN_DAYS),
+        ("5h", Limit::FiveHour, five_hour, FIVE_HOURS),
+        ("7d", Limit::SevenDay, seven_day, SEVEN_DAYS),
+        ("Fable", Limit::Fable, fable, SEVEN_DAYS),
         (
             "spend",
             Limit::Spend,
@@ -412,6 +447,58 @@ fn duration(ctx: &Ctx, _: &Options) -> Option<Reading> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::StateView;
+    use crate::state::bridge::Bridge;
+
+    /// `read` with the session on `model`, 80% of the week gone, and Fable's
+    /// own limit 90% used.
+    fn with_fable<T>(model: &str, resets_in: i64, read: impl Fn(&Ctx) -> T) -> T {
+        let now = 1_790_000_000;
+        let input = crate::input::Input::parse(&format!(
+            r#"{{"model": {{"id": "{model}"}}, "rate_limits": {{"seven_day":
+                {{"used_percentage": 40, "resets_at": {}}}}}}}"#,
+            now + SEVEN_DAYS / 5
+        ))
+        .unwrap();
+        let bridge: Bridge = serde_json::from_str(&format!(
+            r#"{{"v": 1, "limits": [{{"model": "fable", "used_percentage": 90, "resets_at": {}}}]}}"#,
+            now + resets_in
+        ))
+        .unwrap();
+        let registry = crate::models::Registry::default();
+        let tz = chrono::FixedOffset::east_opt(0).unwrap();
+        let ctx = Ctx::new(&input, &registry, now, tz, GlyphTier::Nerd).with_state(StateView {
+            bridge: Some(std::rc::Rc::new(bridge)),
+            ..StateView::default()
+        });
+        read(&ctx)
+    }
+
+    #[test]
+    fn fable_has_a_window_of_its_own() {
+        let get = |r: &Reading, f: &str| r.get(f).map(|f| f.text.clone());
+        let r = with_fable("claude-opus-5-6", SEVEN_DAYS / 5, |ctx| {
+            fable(ctx, &Options::new())
+        })
+        .unwrap();
+        assert_eq!(get(&r, "pct").as_deref(), Some("90"));
+        assert_eq!(get(&r, "arrow").as_deref(), Some("⇡10%"));
+        assert_eq!(get(&r, "left").as_deref(), Some("1d9h"));
+        assert!(get(&r, "eta").is_some());
+        // Past its reset the reading says nothing any more.
+        assert!(with_fable("claude-opus-5-6", -1, |ctx| fable(ctx, &Options::new())).is_none());
+    }
+
+    #[test]
+    fn fables_limit_runs_out_only_for_fable() {
+        let which = |model| {
+            with_fable(model, SEVEN_DAYS / 5, |ctx| {
+                quota_eta(ctx, &Options::new()).map(|r| r.get("which").unwrap().text.clone())
+            })
+        };
+        assert_eq!(which("claude-fable-5-2").as_deref(), Some("Fable"));
+        assert_eq!(which("claude-opus-5-6"), None);
+    }
 
     #[test]
     fn on_pace_is_neither_ahead_nor_behind() {

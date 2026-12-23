@@ -93,7 +93,7 @@ skin = "plain"
 glyphs = "nerd"
 
 [[line]]
-left = [{ metric = "quota.5h", cells = 10 }, { metric = "quota.7d", cells = 10 }, "quota.eta"]
+left = [{ metric = "quota.5h", cells = 10 }, { metric = "quota.7d", cells = 10 }, { metric = "quota.fable", cells = 10, format = "Fable {pct}%" }, "quota.eta"]
 right = ["cost", "cost.rate", "cost.today"]
 
 [[line]]

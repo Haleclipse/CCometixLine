@@ -289,6 +289,7 @@ fn cold_cost(ctx: &Ctx, _: &Options) -> Option<Reading> {
 pub(super) enum Limit {
     FiveHour,
     SevenDay,
+    Fable,
     /// Not sampled; projected from the window average alone.
     Spend,
 }
@@ -299,6 +300,7 @@ impl Limit {
         match self {
             Limit::FiveHour => Some((s.h5?, s.h5_reset?)),
             Limit::SevenDay => Some((s.d7?, s.d7_reset?)),
+            Limit::Fable => Some((s.fable?, s.fable_reset?)),
             Limit::Spend => None,
         }
     }

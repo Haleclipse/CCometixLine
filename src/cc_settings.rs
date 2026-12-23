@@ -60,6 +60,11 @@ const STATUS_KEYS: [&str; 5] = [
     "hideVimModeIndicator",
 ];
 
+/// Where Claude Code keeps plugins' options, by plugin.
+const PLUGIN_CONFIGS: &str = "pluginConfigs";
+/// The companion mod's option for quota pacing, as its manifest names it.
+const PACE_AGENTS: &str = "pace_agents";
+
 /// Whether `command` runs ccline.
 pub fn is_ccline(command: &str) -> bool {
     command.contains("ccline") || command.contains("ccometixline")
@@ -160,6 +165,46 @@ impl Settings {
     pub fn subagent_command(&self) -> Option<String> {
         let s = self.object().get("subagentStatusLine")?;
         Some(s.get("command")?.as_str()?.to_string())
+    }
+
+    /// Whether the companion mod's quota pacing is on: its `pace_agents`
+    /// option, off unless set.
+    pub fn pace_agents(&self) -> bool {
+        let options = |v: &Value| v.get(crate::companion::PLUGIN)?.get("options").cloned();
+        self.object()
+            .get(PLUGIN_CONFIGS)
+            .and_then(options)
+            .and_then(|o| o.get(PACE_AGENTS)?.as_bool())
+            .unwrap_or(false)
+    }
+
+    /// Turn quota pacing on, or drop the option and what it leaves empty.
+    pub fn set_pace_agents(&mut self, on: bool) {
+        let path = [PLUGIN_CONFIGS, crate::companion::PLUGIN, "options"];
+        if on {
+            let mut at = self.object_mut();
+            for key in path {
+                let next = at.entry(key).or_insert_with(|| Value::Object(Map::new()));
+                if !next.is_object() {
+                    *next = Value::Object(Map::new());
+                }
+                at = next.as_object_mut().expect("made an object");
+            }
+            at.insert(PACE_AGENTS.into(), true.into());
+            return;
+        }
+        fn remove(from: &mut Map<String, Value>, path: &[&str]) {
+            let [key, rest @ ..] = path else { return };
+            if rest.is_empty() {
+                from.shift_remove(*key);
+            } else if let Some(Value::Object(inner)) = from.get_mut(*key) {
+                remove(inner, rest);
+                if inner.is_empty() {
+                    from.shift_remove(*key);
+                }
+            }
+        }
+        remove(self.object_mut(), &[path[0], path[1], path[2], PACE_AGENTS]);
     }
 
     /// Replace `statusLine`, keeping keys ccline doesn't know.
@@ -437,6 +482,36 @@ mod tests {
             );
         }
         assert!(Settings::load(&dir).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn turns_quota_pacing_on_and_off() {
+        let dir = temp("pace");
+        let path = dir.join("settings.json");
+        std::fs::write(&path, SAMPLE).unwrap();
+        let base = Settings::load(&path).unwrap();
+        assert!(!base.pace_agents());
+        let mut s = base.clone();
+        s.set_pace_agents(true);
+        assert!(s.pace_agents());
+        assert_eq!(s.changed_keys(&base), vec!["pluginConfigs"]);
+        s.set_pace_agents(false);
+        assert_eq!(s, base, "nothing is left behind, in the same order");
+
+        // Other plugins' options, and this one's others, stay.
+        let kept = r#"{"pluginConfigs": {"a@b": {"options": {"x": 1}},
+            "cometix@ccline": {"options": {"y": 2, "pace_agents": true}}}}"#;
+        std::fs::write(&path, kept).unwrap();
+        let mut s = Settings::load(&path).unwrap();
+        assert!(s.pace_agents());
+        s.set_pace_agents(false);
+        let text = s.render();
+        assert!(
+            text.contains("\"x\": 1") && text.contains("\"y\": 2"),
+            "{text}"
+        );
+        assert!(!text.contains("pace_agents"), "{text}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

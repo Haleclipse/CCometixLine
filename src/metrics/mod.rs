@@ -261,6 +261,17 @@ impl<'a> Ctx<'a> {
             .as_ref()
     }
 
+    /// The id of the model that answers: the one the agent moved itself to
+    /// under quota pacing, else the session's.
+    pub fn running_model(&self) -> Option<&str> {
+        let paced = self
+            .state
+            .bridge
+            .as_ref()
+            .and_then(|b| b.pace.model.as_deref());
+        paced.or_else(|| self.input.model_id())
+    }
+
     /// Whether the running Claude Code is at least `min`; unknown versions
     /// are assumed new enough and left to field presence.
     pub fn supports(&self, min: Version) -> bool {
