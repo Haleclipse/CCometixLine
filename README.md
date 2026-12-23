@@ -235,7 +235,7 @@ Live values need Claude Code to redraw the status line on a timer: set `refreshI
 
 ### Fable limit
 
-Claude Code's status line input has the 5-hour and weekly limits but not Fable's own. The mod reads it from the headers of the responses Claude Code already gets; it makes no requests and never touches your sign-in. `quota.fable` draws it with the same pace bar, from the first response of a session on. Only Fable's responses name the limit, so Fable has to have answered once on this machine; after that any model's response keeps it current.
+Claude Code's status line input has the 5-hour and weekly limits but not Fable's own. The mod reads it from the headers of the responses Claude Code already gets; it makes no requests and never touches your sign-in. `quota.fable` draws it with the same pace bar, from the first response of a session on. Only Fable's responses name the limit, so Fable has to have answered once on this machine; after that any model's response keeps it current. Sessions share the newest reading, so one without the mod shows it too, once Claude Code gives it the weekly limit.
 
 ### Quota pacing
 

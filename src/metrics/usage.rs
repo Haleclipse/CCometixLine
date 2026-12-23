@@ -302,7 +302,7 @@ fn seven_day(ctx: &Ctx, _: &Options) -> Option<Reading> {
 /// Fable's own weekly window. The status line input lacks it; the mod reads it
 /// off Claude Code's model responses.
 fn fable(ctx: &Ctx, _: &Options) -> Option<Reading> {
-    let w = ctx.state.bridge.as_ref()?.limit("fable")?;
+    let w = ctx.state.fable()?;
     window(w, SEVEN_DAYS, Limit::Fable, ctx)
 }
 
@@ -347,7 +347,7 @@ fn quota_eta(ctx: &Ctx, _: &Options) -> Option<Reading> {
     let fable = ctx
         .running_model()
         .filter(|id| id.to_lowercase().contains("fable"))
-        .and_then(|_| ctx.state.bridge.as_ref()?.limit("fable"));
+        .and_then(|_| ctx.state.fable());
     let windows = [
         ("5h", Limit::FiveHour, rl.five_hour.as_ref(), FIVE_HOURS),
         ("7d", Limit::SevenDay, rl.seven_day.as_ref(), SEVEN_DAYS),

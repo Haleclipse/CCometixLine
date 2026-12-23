@@ -6,6 +6,7 @@
 
 pub mod bridge;
 pub mod cmd_cache;
+pub mod fable;
 pub mod git_cache;
 pub mod ledger;
 pub mod models_seen;
@@ -169,6 +170,16 @@ pub struct StateView {
     pub latest_version: Option<String>,
     /// What the companion mod reports for this session.
     pub bridge: Option<std::rc::Rc<bridge::Bridge>>,
+    /// The weekly Fable limit, which another session may have read.
+    pub fable: Option<crate::input::Window>,
+}
+
+impl StateView {
+    /// The weekly Fable limit, from any session or this one's bridge.
+    pub fn fable(&self) -> Option<&crate::input::Window> {
+        let own = || self.bridge.as_ref()?.limit("fable");
+        self.fable.as_ref().or_else(own)
+    }
 }
 
 /// Record this render: add a session sample, fold the session's cost into
@@ -185,7 +196,8 @@ pub fn observe(
         .session_id
         .as_deref()
         .and_then(|id| bridge::read(id, now * 1000));
-    let current = Sample::from_input(input, bridge.as_ref(), now);
+    let fable = fable::observe(input, bridge.as_ref());
+    let current = Sample::from_input(input, fable.as_ref(), now);
     let Some(id) = input
         .session_id
         .as_deref()
@@ -193,6 +205,7 @@ pub fn observe(
     else {
         return StateView {
             samples: vec![current],
+            fable,
             ..StateView::default()
         };
     };
@@ -236,6 +249,7 @@ pub fn observe(
         today_cost,
         latest_version: None,
         bridge: bridge.map(std::rc::Rc::new),
+        fable,
     }
 }
 

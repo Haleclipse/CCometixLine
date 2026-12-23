@@ -543,7 +543,8 @@ impl Scenario {
     /// The session's history up to `now`, ending with the current render.
     pub fn state(&self, now: i64) -> StateView {
         let bridge = self.bridge(now);
-        let current = Sample::from_input(&self.input(now), bridge.as_ref(), now);
+        let fable = bridge.as_ref().and_then(|b| b.limit("fable")).cloned();
+        let current = Sample::from_input(&self.input(now), fable.as_ref(), now);
         let samples = self
             .history
             .iter()
@@ -566,6 +567,7 @@ impl Scenario {
             today_cost: self.today,
             latest_version: self.latest.map(str::to_string),
             bridge: bridge.map(std::rc::Rc::new),
+            fable,
         }
     }
 }

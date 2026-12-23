@@ -1,9 +1,8 @@
 //! Per-session history: one sample per change, plus the last input for
 //! replay in the TUI.
 
-use super::bridge::Bridge;
 use super::{dir, prompt_key, read_json, safe_name, sometimes, sweep, write_json};
-use crate::input::Input;
+use crate::input::{Input, Window};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -36,7 +35,7 @@ pub struct Sample {
     pub d7: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub d7_reset: Option<i64>,
-    /// The weekly Fable limit, when the companion mod reports it.
+    /// The weekly Fable limit, when the companion mod reads it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fable: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -44,9 +43,8 @@ pub struct Sample {
 }
 
 impl Sample {
-    pub fn from_input(input: &Input, bridge: Option<&Bridge>, now: i64) -> Sample {
+    pub fn from_input(input: &Input, fable: Option<&Window>, now: i64) -> Sample {
         let rl = input.rate_limits.as_ref();
-        let fable = bridge.and_then(|b| b.limit("fable"));
         Sample {
             t: now,
             p: input.prompt_id.as_deref().map(prompt_key),
