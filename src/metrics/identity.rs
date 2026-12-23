@@ -183,7 +183,7 @@ fn effort(ctx: &Ctx) -> Option<String> {
         .as_ref()
         .and_then(|b| b.pace.effort.as_deref());
     let level = paced
-        .or(ctx.input.effort.as_ref()?.level.as_deref())?
+        .or_else(|| ctx.input.effort.as_ref()?.level.as_deref())?
         .to_lowercase();
     Some(match level.as_str() {
         "low" => "Low".into(),
@@ -310,6 +310,20 @@ mod tests {
             "Sonnet 5.6 · Low · paced"
         );
         assert_eq!(text(r#"{"effort": "medium"}"#), "Opus 4.8 · Med · paced");
+    }
+
+    #[test]
+    fn the_agents_effort_needs_none_of_the_sessions() {
+        let input = Input::parse(&format!("{{{OPUS}}}")).unwrap();
+        let reg = Registry::default();
+        let bridge = serde_json::from_str(r#"{"v": 1, "pace": {"effort": "low"}}"#).unwrap();
+        let tz = FixedOffset::east_opt(0).unwrap();
+        let ctx =
+            Ctx::new(&input, &reg, 0, tz, GlyphTier::Unicode).with_state(crate::state::StateView {
+                bridge: Some(std::rc::Rc::new(bridge)),
+                ..Default::default()
+            });
+        assert_eq!(effort(&ctx).as_deref(), Some("Low"));
     }
 
     #[test]

@@ -342,15 +342,17 @@ fn spend(ctx: &Ctx, _: &Options) -> Option<Reading> {
 /// The limit that runs out first at the current pace, if any runs out
 /// before it resets. Fable's own counts only while Fable is running.
 fn quota_eta(ctx: &Ctx, _: &Options) -> Option<Reading> {
-    let rl = ctx.input.rate_limits.as_ref()?;
-    let spend = rl.spend_limit.as_ref().map(spend_window);
+    let rl = ctx.input.rate_limits.as_ref();
+    let spend = rl.and_then(|r| r.spend_limit.as_ref()).map(spend_window);
+    let five_hour = rl.and_then(|r| r.five_hour.as_ref());
+    let seven_day = rl.and_then(|r| r.seven_day.as_ref());
     let fable = ctx
         .running_model()
         .filter(|id| id.to_lowercase().contains("fable"))
         .and_then(|_| ctx.state.fable());
     let windows = [
-        ("5h", Limit::FiveHour, rl.five_hour.as_ref(), FIVE_HOURS),
-        ("7d", Limit::SevenDay, rl.seven_day.as_ref(), SEVEN_DAYS),
+        ("5h", Limit::FiveHour, five_hour, FIVE_HOURS),
+        ("7d", Limit::SevenDay, seven_day, SEVEN_DAYS),
         ("Fable", Limit::Fable, fable, SEVEN_DAYS),
         (
             "spend",
